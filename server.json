@@ -6,12 +6,12 @@
     "url": "https://github.com/pdfops/pdfops-mcp",
     "source": "github"
   },
-  "version": "0.7.1",
+  "version": "0.7.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "pdfops-mcp",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "transport": {
         "type": "stdio"
       }
@@ -25,7 +25,7 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Optional. Works without a key (keyless trial cap); a free key from https://pdfops.dev/pricing#free-key raises it. Format: Bearer <PDFOPS_API_KEY>",
+          "description": "Optional. Works without a key (keyless trial cap); a free key from https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential#free-key raises it. Format: Bearer <PDFOPS_API_KEY>",
           "isRequired": false,
           "isSecret": true
         }

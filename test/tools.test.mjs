@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -45,6 +45,9 @@ before(async () => {
       if (req.url === '/api/extract-text' && body.includes('xlsx')) {
         res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'x-pdfops-truncated': 'true', 'x-pdfops-truncated-by': 'pages' });
         res.end(FAKE_XLSX);
+      } else if (req.url === '/api/invoice' && body.includes('1764201600')) {
+        res.writeHead(200, { 'content-type': 'application/pdf', 'x-pdfops-warning': 'date: 1764201600 read as 2025-11-27 (Unix seconds, UTC)' });
+        res.end(FAKE_PDF);
       } else if (req.url === '/api/attach') {
         res.writeHead(200, { 'content-type': 'application/pdf', 'x-pdfops-attachment-keys': '[{"name":"data.xml","key":"data.xml"}]' });
         res.end(FAKE_PDF);
@@ -69,6 +72,7 @@ before(async () => {
 after(async () => {
   await client?.close();
   stub?.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
 test('tools/list has every old and new tool with an object input schema', async () => {
@@ -111,6 +115,43 @@ test('pdf_invoice forwards e_invoice to the API', async () => {
   assert.equal(sent.e_invoice, 'factur-x');
   assert.equal(sent.from.vat_id, 'DE123456789');
   assert.equal(sent.items[0].unit, 'C62');
+});
+
+test('pdf_invoice accepts loose input and surfaces the API warning in text and structured content', async () => {
+  const r = await client.callTool({
+    name: 'pdf_invoice',
+    arguments: { invoice: { from: 'A', to: { lines: ['buyer@example.com'] }, date: 1764201600, due: 1764201600, tax_rate: '8.5', items: [{ description: 'x', quantity: ' 2 ', unit_price: '10.99' }] } },
+  });
+  assert.ok(!r.isError, JSON.stringify(r.content));
+  assert.equal(r.structuredContent.warning, 'date: the value was read as 2025-11-27 (Unix seconds, UTC)');
+  assert.match(r.content[0].text, /Note from the API: date: the value was read as 2025-11-27/);
+  const quiet = await client.callTool({ name: 'pdf_invoice', arguments: { invoice: { from: 'A', to: 'B', items: [{ description: 'x', unit_price: 1 }] } } });
+  assert.equal(quiet.structuredContent.warning, undefined);
+});
+
+test('pdf_invoice refuses a recipient with no name and no email line, and numeric strings with symbols', async () => {
+  for (const invoice of [
+    { from: 'A', to: { lines: ['12 High Street'] }, items: [{ description: 'x', unit_price: 1 }] },
+    { from: 'A', to: 'B', items: [{ description: 'x', unit_price: '$10' }] },
+    { from: { lines: ['x'] }, to: 'B', items: [{ description: 'x', unit_price: 1 }] },
+  ]) {
+    const r = await client.callTool({ name: 'pdf_invoice', arguments: { invoice } });
+    assert.equal(r.isError, true, JSON.stringify(invoice));
+  }
+});
+
+test('pdf_invoice zod schema follows the shared accept/reject table (differences are declared with a reason)', async () => {
+  const table = JSON.parse(readFileSync(new URL('./invoice-parity-cases.json', import.meta.url), 'utf8')).cases;
+  for (const c of table) {
+    const invoice = { from: 'Seller', to: 'Buyer', items: [{ description: 'x', unit_price: 1 }], ...c.body };
+    const r = await client.callTool({ name: 'pdf_invoice', arguments: { invoice } });
+    const got = r.isError ? 'reject' : 'accept';
+    assert.equal(got, c.zod ?? c.api, c.name);
+    if (got !== c.api) {
+      assert.ok(c.reason, `${c.name}: difference without a reason`);
+      if (c.api === 'accept') assert.equal(c.stricter, true, `${c.name}: stricter than the API but not declared`);
+    }
+  }
 });
 
 test('pdf_invoice forwards unknown item, party and top-level keys so the API can refuse them', async () => {

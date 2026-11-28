@@ -1,0 +1,641 @@
+{
+ "comment": "Accept/reject table for POST /api/invoice, shared by tests/invoice-schema-parity.test.ts (API, hosted MCP schema, OpenAPI schema) and mcp/test/tools.test.mjs (npm MCP zod schema). Canonical copy: mcp/test/ (the mirror repo's npm test reads it there). 'api' is the API's answer; 'hosted', 'openapi' and 'zod' override it for that client. A client that is LOOSER than the API needs a 'reason'; one that is deliberately STRICTER also needs 'stricter': true and a 'reason'. Anything else must equal the API.",
+ "cases": [
+  {
+   "name": "plain",
+   "body": {},
+   "api": "accept"
+  },
+  {
+   "name": "date as YYYY-MM-DD",
+   "body": {
+    "date": "2026-11-27"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "date as Unix seconds number",
+   "body": {
+    "date": 1764201600
+   },
+   "api": "accept"
+  },
+  {
+   "name": "date as Unix milliseconds string",
+   "body": {
+    "date": "1764201600000"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "date as ISO datetime",
+   "body": {
+    "date": "2026-11-27T10:00:00Z"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "date as unambiguous slash date",
+   "body": {
+    "date": "27/11/2026"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "ambiguous slash date",
+   "body": {
+    "date": "03/04/2026"
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "a schema cannot say that a string date must be a real, unambiguous date; the API checks the value"
+  },
+  {
+   "name": "date float",
+   "body": {
+    "date": 1.5
+   },
+   "api": "reject"
+  },
+  {
+   "name": "date boolean",
+   "body": {
+    "date": true
+   },
+   "api": "reject"
+  },
+  {
+   "name": "due free text",
+   "body": {
+    "due": "Net 30"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "due slash date",
+   "body": {
+    "due": "27/12/2026"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "due number",
+   "body": {
+    "due": 1764201600
+   },
+   "api": "accept"
+  },
+  {
+   "name": "due non-integer number (left off with a note)",
+   "body": {
+    "due": 1.5
+   },
+   "api": "accept"
+  },
+  {
+   "name": "e_invoice due as a slash date",
+   "body": {
+    "e_invoice": "factur-x",
+    "from": {
+     "name": "Seller GmbH",
+     "country": "DE",
+     "vat_id": "DE123456789"
+    },
+    "to": {
+     "name": "Buyer SARL",
+     "country": "FR"
+    },
+    "invoice_number": "RE-1",
+    "date": "2026-11-21",
+    "due": "27/12/2026",
+    "currency": "EUR",
+    "tax_rate": 19,
+    "items": [
+     {
+      "description": "x",
+      "quantity": 1,
+      "unit": "C62",
+      "unit_price": 1
+     }
+    ]
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "a schema cannot express the stricter rules that apply only when e_invoice is set; the API refuses the value in that mode"
+  },
+  {
+   "name": "e_invoice tax_rate as a string",
+   "body": {
+    "e_invoice": "factur-x",
+    "from": {
+     "name": "Seller GmbH",
+     "country": "DE",
+     "vat_id": "DE123456789"
+    },
+    "to": {
+     "name": "Buyer SARL",
+     "country": "FR"
+    },
+    "invoice_number": "RE-1",
+    "date": "2026-11-21",
+    "due": "2026-12-21",
+    "currency": "EUR",
+    "tax_rate": "19",
+    "items": [
+     {
+      "description": "x",
+      "quantity": 1,
+      "unit": "C62",
+      "unit_price": 1
+     }
+    ]
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "a schema cannot express the stricter rules that apply only when e_invoice is set; the API refuses the value in that mode"
+  },
+  {
+   "name": "e_invoice date as Unix seconds",
+   "body": {
+    "e_invoice": "factur-x",
+    "from": {
+     "name": "Seller GmbH",
+     "country": "DE",
+     "vat_id": "DE123456789"
+    },
+    "to": {
+     "name": "Buyer SARL",
+     "country": "FR"
+    },
+    "invoice_number": "RE-1",
+    "date": 1764201600,
+    "due": "2026-12-21",
+    "currency": "EUR",
+    "tax_rate": 19,
+    "items": [
+     {
+      "description": "x",
+      "quantity": 1,
+      "unit": "C62",
+      "unit_price": 1
+     }
+    ]
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "a schema cannot express the stricter rules that apply only when e_invoice is set; the API refuses the value in that mode"
+  },
+  {
+   "name": "e_invoice valid",
+   "body": {
+    "e_invoice": "factur-x",
+    "from": {
+     "name": "Seller GmbH",
+     "country": "DE",
+     "vat_id": "DE123456789"
+    },
+    "to": {
+     "name": "Buyer SARL",
+     "country": "FR"
+    },
+    "invoice_number": "RE-1",
+    "date": "2026-11-21",
+    "due": "2026-12-21",
+    "currency": "EUR",
+    "tax_rate": 19,
+    "items": [
+     {
+      "description": "x",
+      "quantity": 1,
+      "unit": "C62",
+      "unit_price": 1
+     }
+    ]
+   },
+   "api": "accept"
+  },
+  {
+   "name": "e_invoice tax_rate 100",
+   "body": {
+    "e_invoice": "factur-x",
+    "from": {
+     "name": "Seller GmbH",
+     "country": "DE",
+     "vat_id": "DE123456789"
+    },
+    "to": {
+     "name": "Buyer SARL",
+     "country": "FR"
+    },
+    "invoice_number": "RE-1",
+    "date": "2026-11-21",
+    "due": "2026-12-21",
+    "currency": "EUR",
+    "tax_rate": 100,
+    "items": [
+     {
+      "description": "x",
+      "quantity": 1,
+      "unit": "C62",
+      "unit_price": 1
+     }
+    ]
+   },
+   "api": "accept"
+  },
+  {
+   "name": "e_invoice tax_rate 101",
+   "body": {
+    "e_invoice": "factur-x",
+    "from": {
+     "name": "Seller GmbH",
+     "country": "DE",
+     "vat_id": "DE123456789"
+    },
+    "to": {
+     "name": "Buyer SARL",
+     "country": "FR"
+    },
+    "invoice_number": "RE-1",
+    "date": "2026-11-21",
+    "due": "2026-12-21",
+    "currency": "EUR",
+    "tax_rate": 101,
+    "items": [
+     {
+      "description": "x",
+      "quantity": 1,
+      "unit": "C62",
+      "unit_price": 1
+     }
+    ]
+   },
+   "api": "reject"
+  },
+  {
+   "name": "tax_rate number",
+   "body": {
+    "tax_rate": 19
+   },
+   "api": "accept"
+  },
+  {
+   "name": "tax_rate numeric string",
+   "body": {
+    "tax_rate": "8.5"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "tax_rate with plus sign",
+   "body": {
+    "tax_rate": "+5"
+   },
+   "api": "accept"
+  },
+  {
+   "name": "tax_rate with percent sign",
+   "body": {
+    "tax_rate": "8%"
+   },
+   "api": "reject"
+  },
+  {
+   "name": "tax_rate over 100",
+   "body": {
+    "tax_rate": 101
+   },
+   "api": "reject"
+  },
+  {
+   "name": "unit_price numeric string",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": "10.99"
+     }
+    ]
+   },
+   "api": "accept"
+  },
+  {
+   "name": "unit_price padded string",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": " 3 "
+     }
+    ]
+   },
+   "api": "accept"
+  },
+  {
+   "name": "unit_price with currency symbol",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": "$10.99"
+     }
+    ]
+   },
+   "api": "reject"
+  },
+  {
+   "name": "unit_price with thousands separator",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": "1,000"
+     }
+    ]
+   },
+   "api": "reject"
+  },
+  {
+   "name": "unit_price empty string",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": ""
+     }
+    ]
+   },
+   "api": "reject"
+  },
+  {
+   "name": "unit_price 41 digits",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": "11111111111111111111111111111111111111111"
+     }
+    ]
+   },
+   "api": "reject"
+  },
+  {
+   "name": "unit_price negative",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": -1
+     }
+    ]
+   },
+   "api": "reject"
+  },
+  {
+   "name": "unit_price over 1e9",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": 2000000000.0
+     }
+    ]
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "a schema has no upper bound on a price; the API caps it at 1e9"
+  },
+  {
+   "name": "quantity numeric string",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": 1,
+      "quantity": "2"
+     }
+    ]
+   },
+   "api": "accept"
+  },
+  {
+   "name": "quantity boolean",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": 1,
+      "quantity": true
+     }
+    ]
+   },
+   "api": "reject"
+  },
+  {
+   "name": "to as name",
+   "body": {
+    "to": {
+     "name": "Ada"
+    }
+   },
+   "api": "accept"
+  },
+  {
+   "name": "to with null name and an email line",
+   "body": {
+    "to": {
+     "name": null,
+     "lines": [
+      "buyer@example.com"
+     ]
+    }
+   },
+   "api": "accept"
+  },
+  {
+   "name": "to with email line and no name",
+   "body": {
+    "to": {
+     "lines": [
+      "buyer@example.com"
+     ]
+    }
+   },
+   "api": "accept"
+  },
+  {
+   "name": "to with empty name and email line",
+   "body": {
+    "to": {
+     "name": "",
+     "lines": [
+      "buyer@example.com"
+     ]
+    }
+   },
+   "api": "accept"
+  },
+  {
+   "name": "to with six lines and an email",
+   "body": {
+    "to": {
+     "lines": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "buyer@example.com"
+     ]
+    }
+   },
+   "api": "accept"
+  },
+  {
+   "name": "to with an unknown key",
+   "body": {
+    "to": {
+     "name": "Ada",
+     "branch_code": "X1"
+    }
+   },
+   "api": "accept",
+   "hosted": "reject",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "deliberate: the API ignores unknown keys, but for an agent a typo such as E_Invoice or tax for tax_rate would silently give a plain or zero-tax invoice, so the hosted tool schema is closed",
+   "stricter": true
+  },
+  {
+   "name": "to with only an address line",
+   "body": {
+    "to": {
+     "lines": [
+      "12 High Street"
+     ]
+    }
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "reject",
+   "reason": "a schema cannot say that a line must be an email address; the API checks the shape"
+  },
+  {
+   "name": "to with a tax id line",
+   "body": {
+    "to": {
+     "lines": [
+      "VAT ID: DE123456789"
+     ]
+    }
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "reject",
+   "reason": "a schema cannot say that a line must be an email address; the API checks the shape"
+  },
+  {
+   "name": "to with nothing",
+   "body": {
+    "to": {}
+   },
+   "api": "reject"
+  },
+  {
+   "name": "to with empty string",
+   "body": {
+    "to": ""
+   },
+   "api": "reject",
+   "hosted": "accept",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "a schema cannot say that a string name must not be blank; the API checks it"
+  },
+  {
+   "name": "from with email line and no name",
+   "body": {
+    "from": {
+     "lines": [
+      "seller@example.com"
+     ]
+    }
+   },
+   "api": "reject"
+  },
+  {
+   "name": "from without name",
+   "body": {
+    "from": {}
+   },
+   "api": "reject"
+  },
+  {
+   "name": "unknown top-level key",
+   "body": {
+    "extra_top": "kept"
+   },
+   "api": "accept",
+   "hosted": "reject",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "deliberate: the API ignores unknown keys, but for an agent a typo such as E_Invoice or tax for tax_rate would silently give a plain or zero-tax invoice, so the hosted tool schema is closed",
+   "stricter": true
+  },
+  {
+   "name": "item with an unknown key",
+   "body": {
+    "items": [
+     {
+      "description": "x",
+      "unit_price": 1,
+      "tax": "7"
+     }
+    ]
+   },
+   "api": "accept",
+   "hosted": "reject",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "deliberate: the API ignores unknown keys, but for an agent a typo such as E_Invoice or tax for tax_rate would silently give a plain or zero-tax invoice, so the hosted tool schema is closed",
+   "stricter": true
+  },
+  {
+   "name": "misspelled e_invoice key",
+   "body": {
+    "E_Invoice": "factur-x"
+   },
+   "api": "accept",
+   "hosted": "reject",
+   "openapi": "accept",
+   "zod": "accept",
+   "reason": "deliberate: the API ignores unknown keys, but for an agent a typo such as E_Invoice or tax for tax_rate would silently give a plain or zero-tax invoice, so the hosted tool schema is closed",
+   "stricter": true
+  },
+  {
+   "name": "tax_category outside the enum on a plain invoice",
+   "body": {
+    "tax_category": "Q"
+   },
+   "api": "accept",
+   "hosted": "reject",
+   "openapi": "reject",
+   "zod": "reject",
+   "reason": "deliberate: tax_category only has a meaning with e_invoice, where the API refuses any value outside the enum; the plain path ignores it, so the closed enum only protects an agent from a typo",
+   "stricter": true
+  }
+ ]
+}

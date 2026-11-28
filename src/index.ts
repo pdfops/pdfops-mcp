@@ -17,7 +17,7 @@
 // pdf_add_fields, pdf_image_to_pdf, pdf_add_attachment, pdf_html_to_pdf.
 //
 // Env:
-//   PDFOPS_API_KEY  optional — free key from https://pdfops.dev/pricing
+//   PDFOPS_API_KEY  optional — free key from https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential
 //                   (250 req/mo; keyless works at 100 req/IP/mo)
 //   PDFOPS_BASE_URL optional — API origin override (testing)
 
@@ -52,6 +52,7 @@ import {
   writeOutputPdf,
   writeOutputXlsx,
 } from './source.js';
+import { describeInvoiceWarning, isEmail } from './invoice-helpers.js';
 
 // Version comes from package.json so the string MCP clients display can no
 // longer drift from the published one (0.2.0 shipped reporting 0.1.1).
@@ -183,11 +184,15 @@ const errText = (e: unknown): string =>
   e instanceof PdfOpsError
     ? `PDFops API error ${e.status} (${capText(e.code)}): ${capText(e.message)}` +
       (e.code === 'rate_limited'
-        ? ' — get a free API key (250/mo) at https://pdfops.dev/pricing and set PDFOPS_API_KEY'
+        ? ' — get a free API key (250/mo) at https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential and set PDFOPS_API_KEY'
         : '')
     : e instanceof Error
       ? e.message
       : String(e);
+
+// Plain decimal in a string, as automation platforms send amounts ("10.99"); the API accepts the same and rejects symbols and separators.
+const NUMERIC_STRING = /^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$/;
+const numericString = z.string().max(40).regex(NUMERIC_STRING);
 
 const INVOICE_PARTY = z.looseObject({
   name: z.string(),
@@ -211,6 +216,14 @@ const INVOICE_PARTY = z.looseObject({
     .optional()
     .describe('National tax number. With e_invoice it is accepted for the seller only: EN 16931 has no buyer tax number, so to.tax_id is refused (to.vat_id carries the VAT number of the buyer).'),
   registration_id: z.string().max(35).optional().describe('Legal registration number, for example a commercial register number.'),
+});
+
+// The buyer needs a name or, when the customer has none, an email address among the lines (the API prints the
+// first one as the recipient). Same email shape as the API; an address line or tax id is never promoted to a name.
+const INVOICE_PARTY_TO = INVOICE_PARTY.extend({
+  name: z.string().nullable().optional().describe('Required unless a to.lines entry is an email address: with an empty or missing name, the first email line is printed as the recipient and the response carries a warning. Not available with e_invoice.'),
+}).refine((p) => (p.name ?? '').trim().length > 0 || (p.lines ?? []).some(isEmail), {
+  message: 'to needs a name, or an email address among to.lines',
 });
 
 const fail = (e: unknown) => ({ content: [{ type: 'text' as const, text: errText(e) }], isError: true });
@@ -348,13 +361,13 @@ server.registerTool(
       invoice: z
         .looseObject({
           from: z.union([z.string(), INVOICE_PARTY]),
-          to: z.union([z.string(), INVOICE_PARTY]),
+          to: z.union([z.string(), INVOICE_PARTY_TO]),
           items: z
             .array(
               z.looseObject({
                 description: z.string(),
-                quantity: z.number().positive().optional(),
-                unit_price: z.number().nonnegative(),
+                quantity: z.union([z.number().positive(), numericString]).optional(),
+                unit_price: z.union([z.number().nonnegative(), numericString]),
                 unit: z.string().max(3).optional().describe('UN/ECE Recommendation 20 unit code, for example C62 (one), HUR (hour), KGM (kilogram). Required when e_invoice is set.'),
               }),
             )
@@ -362,13 +375,12 @@ server.registerTool(
             .max(100),
           invoice_number: z.string().optional(),
           date: z
-            .string()
-            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .union([z.string(), z.number().int()])
             .optional()
-            .describe('Calendar date in YYYY-MM-DD form (other formats are rejected with invalid_date). Shown on the invoice; also pins metadata for determinism'),
-          due: z.string().optional().describe('Shown as given. With e_invoice it must be a calendar date in YYYY-MM-DD form.'),
+            .describe('Invoice date, always printed as YYYY-MM-DD and used to pin the PDF metadata dates to 00:00 UTC (determinism). Accepts YYYY-MM-DD; an ISO 8601 datetime (the date as written in its own offset, UTC when there is none); a Unix timestamp as a whole number of seconds (946684800 to 4102444800) or milliseconds (946684800000 to 4102444800000), i.e. 2000-01-01 to 2100-01-01, digits only, as a number or string, read as UTC; MM/DD/YYYY or DD/MM/YYYY with slashes or dots and a four-digit year, only when one part is above 12 or both are equal (an ambiguous one such as 03/04/2026 is a 400 invalid_date); YYYY/MM/DD. Years 1900 to 2100. A Unix timestamp or a slash/dot date is read as described and the response carries an x-pdfops-warning header saying how; an ISO datetime is read as the date it states, with no warning.'),
+          due: z.union([z.string(), z.number()]).optional().describe('Printed as given (trimmed), so free text such as Net 30 works, and so is a date written with slashes or dots. Only a Unix timestamp (a number or digit string) or an ISO 8601 datetime is converted to YYYY-MM-DD; a timestamp adds an x-pdfops-warning note. A number that is not a valid timestamp is left off the invoice, with a note. With e_invoice it must be a calendar date in YYYY-MM-DD form (a string).'),
           currency: z.string().regex(/^[A-Z]{3}$/).optional(),
-          tax_rate: z.number().min(0).max(100).optional(),
+          tax_rate: z.union([z.number().min(0).max(100), numericString]).optional(),
           notes: z.string().max(1000).optional(),
           e_invoice: z.enum(['factur-x']).optional().describe('Produce a Factur-X (ZUGFeRD) EN 16931 e-invoice: PDF/A-3 with factur-x.xml embedded. Makes several fields required, see the tool description.'),
           tax_category: z
@@ -382,15 +394,21 @@ server.registerTool(
         .describe('Invoice data'),
       output_path: z.string().optional().describe(OUTPUT_DOC),
     },
-    outputSchema: PDF_OUTPUT,
+    outputSchema: { ...PDF_OUTPUT, warning: z.string().optional().describe('How the API read or filled in input that was not used as given, for example a Unix timestamp read as a date or an email used as the recipient. Absent when nothing was changed.') },
     annotations: { title: 'Generate invoice PDF', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   },
   async ({ invoice, output_path }) => {
     try {
       if (output_path) await checkOutputPath(output_path);
-      const bytes = await client.invoice(invoice);
+      // api() rather than client.invoice(): the published SDK drops response headers, and x-pdfops-warning
+      // says how the API read a loosely formatted date or filled in a missing recipient name.
+      const res = await api('/api/invoice', { body: JSON.stringify(invoice), json: true });
+      const warning = describeInvoiceWarning(res.headers.get('x-pdfops-warning'));
       const name = invoice.invoice_number ? `invoice-${invoice.invoice_number.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100)}.pdf` : 'invoice.pdf';
-      return await emit(bytes, name, 'Invoice', output_path);
+      const out = await emitWith(await bytesOf(res), name, 'Invoice', output_path, warning ? { warning } : {});
+      const first = out.content[0];
+      if (warning && first.type === 'text') first.text += ` Note from the API: ${warning}`;
+      return out;
     } catch (e) {
       return fail(e);
     }

@@ -22,7 +22,7 @@ Claude Code equivalent: `claude mcp add pdfops -- npx -y pdfops-mcp`
 
 ## 2. Optional: API key
 
-Without a key the server works on the keyless trial (100 requests per IP per month). For 250 requests per month, get a free key at <https://pdfops.dev/pricing> (no card) and set `"env": { "PDFOPS_API_KEY": "pdfops_live_..." }` in the config above.
+Without a key the server works on the keyless trial (100 requests per IP per month). For 250 requests per month, get a free key at <https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential> (no card) and set `"env": { "PDFOPS_API_KEY": "pdfops_live_..." }` in the config above.
 
 ## 3. Verify
 

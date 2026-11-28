@@ -22,6 +22,7 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const XLSX_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'pdfops-mcp-hard-')));
+const extraDirs = []; // temp dirs outside the root, removed in after()
 process.env.PDFOPS_ROOT = root; // for the in-process source.js tests; the server gets it explicitly too
 
 const startStub = async () => {
@@ -69,6 +70,7 @@ after(async () => {
   api?.server.close();
   other?.server.close();
   rmSync(root, { recursive: true, force: true });
+  for (const d of extraDirs) rmSync(d, { recursive: true, force: true });
 });
 
 const attach = (source) => call('pdf_add_attachment', { pdf_path: PDF_URI, files: [{ source, name: 'n' }] });
@@ -760,6 +762,7 @@ const raceWrites = async (dir, name, calls = 480) => {
 const raceDirs = (tag) => {
   const dir = join(root, tag);
   const outside = realpathSync(mkdtempSync(join(tmpdir(), `pdfops-mcp-${tag}-`)));
+  extraDirs.push(outside);
   mkdirSync(join(dir, 'sw'), { recursive: true });
   symlinkSync(outside, join(dir, 'alt'));
   return { dir, outside };
@@ -849,6 +852,7 @@ test('N4: attachment keys must match the files sent and are paired with the call
 test('N5/N6: every containment or open failure is the same generic message', async () => {
   const { resolveSource, resolveFile, ATTACHMENT_EXTS } = await import('../dist/source.js');
   const outside = realpathSync(mkdtempSync(join(tmpdir(), 'pdfops-mcp-n5-')));
+  extraDirs.push(outside);
   writeFileSync(join(outside, 'exists.pdf'), FAKE_PDF);
   symlinkSync(outside, join(root, 'lnk'));
   const a = await resolveSource(join(root, 'lnk', 'exists.pdf')).catch((e) => e.message);
@@ -867,6 +871,7 @@ test('N5/N6: every containment or open failure is the same generic message', asy
 test('N7: a file is readable when ANY containing root reaches it without a dot component', async () => {
   const { resolveFile, ATTACHMENT_EXTS } = await import('../dist/source.js');
   const r = realpathSync(mkdtempSync(join(tmpdir(), 'pdfops-mcp-n7-')));
+  extraDirs.push(r);
   mkdirSync(join(r, '.assets'));
   writeFileSync(join(r, '.assets', 'logo.txt'), 'ok');
   const saved = process.env.PDFOPS_ROOT;
