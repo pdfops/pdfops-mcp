@@ -54,7 +54,7 @@ Sending the original PDF again repeats the same names and is not supported. A pa
 
 ## Scanned PDFs
 
-There is no OCR. A scanned page is a picture, so there is nothing to detect and no text to extract. `pdf_detect_fields` returns zero fields with a note, and `pdf_extract_text` and `pdf_find_text` list the page in `pages_without_text`. Zero fields is a normal answer, not an error. Detection also misses blanks that are only empty space or shaded cells with no outline.
+A scanned page is a picture, so there is no text layer and nothing to detect. `pdf_detect_fields` returns zero fields with a note, and `pdf_extract_text` and `pdf_find_text` list the page in `pages_without_text`. To read a scan, pass `ocr: true` to `pdf_extract_text` or `pdf_find_text`: it needs an API key, reads English only, counts as 5 calls whether or not a page needs it (`ocr: "auto"` reads only pages with no text layer) and recognises about 12 pages per call, so continue from `next_page`. Without a key the call returns the normal result plus a hint. Zero fields is a normal answer, not an error. Detection also misses blanks that are only empty space or shaded cells with no outline.
 
 ## Read text and tables
 

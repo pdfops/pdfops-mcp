@@ -157,8 +157,53 @@ const apiFetch = async (url: string | URL | Request, init: RequestInit): Promise
   }
 };
 
+// Mirrors sdk/src/index.ts and python/src/pdfops/__init__.py (PR #341), copied because the pinned pdfops-sdk may predate it: clean a pasted key, treat the docs placeholder as keyless.
+const PLACEHOLDER_KEY = /\.\.\.|\u2026|^pdfops_(live|test)_$|^<.*>$|your[_ -]?(pdfops[_ -]?)?(api[_ -]?)?key/i;
+const REAL_KEY = /^pdfops_(live|test)_[0-9a-f]{16,}$/;
+const INVISIBLE = '\ufeff\u200b\u200c\u200d\u2060';
+const QUOTES = '"\'`\u2018\u2019\u201c\u201d';
+const BEARER = /^bearer(\s+|$)/i;
+
+const stripChars = (s: string, set: string): string => {
+  let a = 0;
+  let b = s.length;
+  while (a < b && set.includes(s[a])) a++;
+  while (b > a && set.includes(s[b - 1])) b--;
+  return s.slice(a, b);
+};
+
+/** Strip whitespace/BOM/zero-width, quotes, a `Bearer` prefix and a <...> wrapper around a real key, until stable. */
+const normalizeApiKey = (raw: string | null | undefined): string => {
+  if (raw == null) return '';
+  if (typeof raw !== 'string') throw new TypeError('apiKey must be a string');
+  let k = raw;
+  for (;;) {
+    const prev = k;
+    k = stripChars(stripChars(k.trim(), INVISIBLE).trim(), QUOTES).trim().replace(BEARER, '');
+    if (k.startsWith('<') && k.endsWith('>') && REAL_KEY.test(k.slice(1, -1).trim())) k = k.slice(1, -1).trim();
+    if (k === prev) return k;
+  }
+};
+
+const isPlaceholderApiKey = (k: string): boolean => !REAL_KEY.test(k) && PLACEHOLDER_KEY.test(k);
+
+// Cleaned once and handed to both code paths: a placeholder means keyless, noted on stderr (stdout is the protocol channel).
+let placeholderSeen = false;
+const API_KEY = (() => {
+  const key = normalizeApiKey(process.env.PDFOPS_API_KEY ?? '');
+  // A key with an interior space, newline or control character would make Headers.set throw a message that quotes it; treat it as no key.
+  if (key && (isPlaceholderApiKey(key) || !/^[\x21-\x7e]+$/.test(key))) {
+    process.stderr.write(
+      'pdfops-mcp: the PDFOPS_API_KEY environment variable looks like the docs placeholder or is not a valid key, not a real key; calling keyless instead (100 requests/IP/month). Get a free key at https://pdfops.dev/pricing, or omit it.\n',
+    );
+    placeholderSeen = true;
+    return undefined;
+  }
+  return key || undefined;
+})();
+
 const client = new PdfOps({
-  apiKey: process.env.PDFOPS_API_KEY,
+  apiKey: API_KEY,
   baseUrl: BASE_URL,
   clientTag: 'mcp',
   fetch: async (input, init) => {
@@ -177,6 +222,11 @@ const OUTPUT_DOC =
 
 const PASSWORD_DOC =
   'Password to open the input, only needed for a user-password PDF (owner-locked files with an empty user password open without it).';
+
+const OCR_DOC =
+  'Experimental. Read pages that have no text layer by optical character recognition (English only). true reads every selected page, "auto" only pages with no text layer; default false. Keyed callers only: without a key the result is the normal one plus a hint. Recognised pages carry source "ocr", a confidence from 0 to 100 and an orientation; pages_low_confidence and pages_unreadable list the weak ones. Counts as 5 calls. A call recognises about 12 typical pages, then stops at its time budget: continue from next_page.';
+
+const OCR_LANG_DOC = 'Language of the text for ocr. Only eng is accepted.';
 
 const capText = (v: string): string => (v.length > MAX_ERROR_TEXT ? `${v.slice(0, MAX_ERROR_TEXT)}...` : v);
 
@@ -419,7 +469,7 @@ server.registerTool(
   'pdfops_usage',
   {
     title: 'Check PDFops quota',
-    description: 'Check the current PDFops API quota for the configured key: tier, limit, used, remaining, the billing period, and the reset timestamp. Read-only and safe to call before a batch to confirm there is headroom. Requires PDFOPS_API_KEY.',
+    description: 'Check the current PDFops API quota for the configured key: tier, limit, used, remaining, the billing period, and the reset timestamp. Read-only. Requires PDFOPS_API_KEY.',
     inputSchema: {},
     outputSchema: {
       tier: z.string().describe('Plan name, e.g. free'),
@@ -433,6 +483,9 @@ server.registerTool(
   },
   async () => {
     try {
+      if (placeholderSeen) {
+        throw new PdfOpsError(401, 'missing_api_key', 'the PDFOPS_API_KEY environment variable was the docs placeholder, not a real key; get a free key at https://pdfops.dev/pricing');
+      }
       const usage = await client.usage();
       return jsonResult({ ...usage }, true);
     } catch (e) {
@@ -840,7 +893,7 @@ const API_BASE = (BASE_URL || 'https://pdfops.dev').replace(/\/$/, '');
 
 const api = async (path: string, init: { body: FormData | string; json?: boolean }): Promise<Response> => {
   const headers = new Headers({ 'X-Pdfops-Client': 'mcp', 'X-Pdfops-Client-Version': version });
-  if (process.env.PDFOPS_API_KEY) headers.set('X-API-Key', process.env.PDFOPS_API_KEY);
+  if (API_KEY) headers.set('X-API-Key', API_KEY);
   const host = hostTag();
   if (host) headers.set('X-Pdfops-Client-Host', host);
   if (init.json) headers.set('content-type', 'application/json');
@@ -1028,7 +1081,7 @@ server.registerTool(
   'pdf_extract_text',
   {
     title: 'Extract text and tables from a PDF',
-    description: `Extract text and tables from a born-digital PDF (one made by software: invoices, statements, reports, contracts, forms), page by page, in reading order, plus any tables found from the text layout as rows of cells. Scanned PDFs (images of pages) have no text layer and come back listed in pages_without_text: OCR is not supported. Set include_lines to also get each line with its position in PDF points from the bottom-left of the page as the viewer sees it, the same frame pdf_edit uses, so you can stamp text next to something you found. Up to 200 pages per call; pass pages to read a large document in parts. pdf_find_text searches for specific text. With tables_format xlsx the tables come back as one Excel workbook instead (one sheet per table, all cells text): written to output_path (a .xlsx file) when given, otherwise returned inline as an application/vnd.openxmlformats-officedocument.spreadsheetml.sheet resource (a workbook over 7 MB is never returned inline and needs output_path). The source PDF is never modified; output_path is only written with tables_format xlsx.`,
+    description: `Extract text and tables from a born-digital PDF (one made by software: invoices, statements, reports, contracts, forms), page by page, in reading order, plus any tables found from the text layout as rows of cells. Scanned PDFs (images of pages) have no text layer: set ocr to true to read them (API key required, English, counts as 5 calls, about 12 pages per call; continue from next_page). Without ocr they come back with no text, listed in pages_without_text, with a hint. Set include_lines to also get each line with its position in PDF points from the bottom-left of the page as the viewer sees it, the same frame pdf_edit uses, so you can stamp text next to something you found. Up to 200 pages per call; pass pages to read a large document in parts. pdf_find_text searches for specific text. With tables_format xlsx the tables come back as one Excel workbook instead (one sheet per table, all cells text): written to output_path (a .xlsx file) when given, otherwise returned inline as an application/vnd.openxmlformats-officedocument.spreadsheetml.sheet resource (a workbook over 7 MB is never returned inline and needs output_path). The source PDF is never modified; output_path is only written with tables_format xlsx.`,
     inputSchema: {
       pdf_path: z.string().describe(SOURCE_DOC),
       pages: z.string().optional().describe('Pages to read, 1-based: "1-3,5,8-". Default: all pages.'),
@@ -1039,6 +1092,8 @@ server.registerTool(
         .describe(
           'csv adds a csv string (RFC 4180, CRLF line ends) to each table next to rows. xlsx instead returns one Excel workbook, one sheet per table ("Page 3 Table 1"), with a short summary (no text, lines or rows); every cell is a text string, never a formula, and numbers are not converted. xlsx fails with no_tables when the pages read have no table (if the read stopped early the error says so and names the pages value to continue with). Default json. In csv cell values are returned verbatim: a cell starting with = + - or @ can run as a formula if the CSV is opened in a spreadsheet, so sanitise before opening.',
         ),
+      ocr: z.union([z.boolean(), z.literal('auto')]).optional().describe(OCR_DOC),
+      lang: z.literal('eng').optional().describe(OCR_LANG_DOC),
       password: z.string().optional().describe(PASSWORD_DOC),
       output_path: z
         .string()
@@ -1054,6 +1109,9 @@ server.registerTool(
             width: z.number(),
             height: z.number(),
             text: z.string(),
+            source: z.enum(['ocr', 'text']).optional().describe("Present only when ocr was on and the page had no text layer or a weak reading: ocr is the recognised text, text is the page's own text layer kept because the reading was weaker"),
+            confidence: z.number().optional().describe('Only with source ocr: mean word confidence, 0 to 100'),
+            orientation: z.number().int().optional().describe('Only with source ocr: degrees clockwise the page was turned to read upright'),
             tables: z.array(
               z.object({
                 x: z.number(),
@@ -1073,6 +1131,11 @@ server.registerTool(
         .optional(),
       pages_without_text: z.array(z.number().int()).optional(),
       truncated: z.boolean().optional(),
+      pages_ocr: z.array(z.number().int()).optional().describe('Only with ocr: pages recognised in this call'),
+      pages_unreadable: z.array(z.number().int()).optional().describe('Only with ocr: pages where nothing could be read; their text is empty'),
+      pages_low_confidence: z.array(z.number().int()).optional().describe('Only with ocr: pages whose text was returned with low confidence'),
+      next_page: z.number().int().nullable().optional().describe('Only with ocr: the page to continue from when the call stopped early, else null'),
+      hint: z.string().optional().describe('What to do next when pages have no text layer, or when OCR stopped early'),
       bytes: z.number().int().optional().describe('Only with tables_format=xlsx: size of the workbook'),
       output_path: z.string().optional().describe('Only with tables_format=xlsx: absolute path written, when output_path was supplied'),
       resource_uri: z.string().optional().describe('Only with tables_format=xlsx: where the workbook resource is attached, when output_path was omitted'),
@@ -1081,7 +1144,7 @@ server.registerTool(
     },
     annotations: { title: 'Extract text and tables from a PDF', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   },
-  async ({ pdf_path, pages, include_lines, tables_format, password, output_path }) => {
+  async ({ pdf_path, pages, include_lines, tables_format, ocr, lang, password, output_path }) => {
     try {
       if (output_path && tables_format !== 'xlsx') throw new Error('output_path is only used with tables_format xlsx');
       if (output_path) await checkOutputXlsx(output_path);
@@ -1090,6 +1153,8 @@ server.registerTool(
       if (pages !== undefined) fd.append('pages', pages);
       if (password !== undefined) fd.append('password', password);
       if (tables_format !== undefined) fd.append('tables_format', tables_format);
+      if (ocr !== undefined) fd.append('ocr', String(ocr));
+      if (lang !== undefined) fd.append('lang', lang);
       const res = await api('/api/extract-text', { body: fd });
       if (tables_format === 'xlsx') {
         // The one non-PDF output. It is written to an .xlsx output_path, or attached inline with the
@@ -1134,6 +1199,11 @@ server.registerTool(
         pages: { lines: { fontSize: number }[]; [k: string]: unknown }[];
         pagesWithoutText: number[];
         truncated: boolean;
+        pagesOcr?: number[];
+        pagesUnreadable?: number[];
+        pagesLowConfidence?: number[];
+        nextPage?: number | null;
+        hint?: string;
       };
       return jsonResult({
         page_count: body.pageCount,
@@ -1142,6 +1212,11 @@ server.registerTool(
         ),
         pages_without_text: body.pagesWithoutText,
         truncated: body.truncated,
+        ...(body.pagesOcr ? { pages_ocr: body.pagesOcr } : {}),
+        ...(body.pagesUnreadable ? { pages_unreadable: body.pagesUnreadable } : {}),
+        ...(body.pagesLowConfidence ? { pages_low_confidence: body.pagesLowConfidence } : {}),
+        ...(body.nextPage !== undefined ? { next_page: body.nextPage } : {}),
+        ...(body.hint ? { hint: body.hint } : {}),
       });
     } catch (e) {
       return fail(e);
@@ -1184,7 +1259,7 @@ server.registerTool(
   {
     title: 'Find text in a PDF',
     description:
-      "Find text in a PDF: search a born-digital PDF (one made by software: invoices, statements, reports, contracts, forms) for a word, phrase or pattern and get each hit with its page and box in PDF points from the bottom-left of the page as the viewer sees it, y on the text baseline: the same frame pdf_edit uses, so a hit's x, y, width and height tell you where to stamp. Case-insensitive unless case_sensitive is true. Set regex to treat query as a regular expression from a safe subset (literals, classes, dot, anchors, word boundaries, groups, alternation, quantifiers including lazy ones); backreferences, lookahead, lookbehind, named groups, property escapes and inline flags are rejected. A match never spans lines. Scanned PDFs have no text layer: their pages are listed in pages_without_text (no OCR). A long search continues across calls through next_page (see the pages argument). Read-only: the source is never modified.",
+      "Find text in a PDF: search a born-digital PDF (one made by software: invoices, statements, reports, contracts, forms) for a word, phrase or pattern and get each hit with its page and box in PDF points from the bottom-left of the page as the viewer sees it, y on the text baseline: the same frame pdf_edit uses, so a hit's x, y, width and height tell you where to stamp. Case-insensitive unless case_sensitive is true. Set regex to treat query as a regular expression from a safe subset (literals, classes, dot, anchors, word boundaries, groups, alternation, quantifiers including lazy ones); backreferences, lookahead, lookbehind, named groups, property escapes and inline flags are rejected. A match never spans lines. Scanned PDFs have no text layer: set ocr to true to search them (API key required, English, counts as 5 calls, about 12 pages per call; continue from next_page). Without ocr they are listed in pages_without_text, with a hint. A long search continues across calls through next_page (see the pages argument). Read-only: the source is never modified.",
     inputSchema: {
       pdf_path: z.string().describe(SOURCE_DOC),
       query: z.string().max(200).describe('Text to find, or a pattern when regex is true. At most 200 characters.'),
@@ -1193,6 +1268,8 @@ server.registerTool(
       whole_word: z.boolean().optional().describe('Only report matches with no letter, digit, underscore or combining mark directly before or after. Default false.'),
       pages: z.string().optional().describe('Pages to search, 1-based: "1-3,5,8-". Default: all pages. At most 200 pages per call. While next_page in the result is not null, calling again with pages set to next_page followed by a dash (for example 4-) continues with no gaps or repeated hits.'),
       max_hits: z.number().int().min(1).max(1000).optional().describe('Stop once more hits than this exist. Default 100. If truncated is true but next_page is null, hits on a page listed in pages_skipped beyond max_hits can be retrieved only by raising max_hits or narrowing the query.'),
+      ocr: z.union([z.boolean(), z.literal('auto')]).optional().describe(OCR_DOC),
+      lang: z.literal('eng').optional().describe(OCR_LANG_DOC),
       password: z.string().optional().describe(PASSWORD_DOC),
     },
     outputSchema: {
@@ -1206,6 +1283,8 @@ server.registerTool(
           text: z.string().describe('The matched text as it appears on the page'),
           line: z.string().describe('The line the match is on'),
           line_truncated: z.boolean().optional().describe('Present only when line was cut'),
+          source: z.enum(['ocr', 'text']).optional().describe("Present only when ocr was on: ocr is a hit in recognised text, text a hit in the page's own text layer kept in place of a weaker reading"),
+          confidence: z.number().optional().describe('Only with source ocr: mean word confidence of the page, 0 to 100'),
           x: z.number(),
           y: z.number().describe('Baseline'),
           width: z.number(),
@@ -1217,15 +1296,19 @@ server.registerTool(
       next_page: z.number().int().nullable().describe('First page not fully searched, or null when finished'),
       pages_skipped: z.array(z.object({ page: z.number().int(), reason: z.enum(['max_hits', 'output_cap', 'work_budget', 'page_output_cap']) })).optional(),
       lines_skipped: z.number().int().optional(),
+      pages_ocr: z.array(z.number().int()).optional().describe('Only with ocr: pages recognised in this call'),
+      pages_unreadable: z.array(z.number().int()).optional().describe('Only with ocr: pages where nothing could be read; their text is empty'),
+      pages_low_confidence: z.array(z.number().int()).optional().describe('Only with ocr: pages whose text was returned with low confidence'),
+      hint: z.string().optional().describe('What to do next when pages have no text layer, or when OCR stopped early'),
     },
     annotations: { ...READ_ANNOTATIONS, title: 'Find text in a PDF' },
   },
-  async ({ pdf_path, query, regex, case_sensitive, whole_word, pages, max_hits, password }) => {
+  async ({ pdf_path, query, regex, case_sensitive, whole_word, pages, max_hits, ocr, lang, password }) => {
     try {
       const fd = new FormData();
       fd.append('pdf', pdfBlob(await resolveSource(pdf_path)), 'input.pdf');
       fd.append('query', query);
-      for (const [k, v] of Object.entries({ regex, case_sensitive, whole_word, pages, max_hits, password })) {
+      for (const [k, v] of Object.entries({ regex, case_sensitive, whole_word, pages, max_hits, ocr, lang, password })) {
         if (v !== undefined) fd.append(k, String(v));
       }
       const b = (await (await api('/api/find-text', { body: fd })).json()) as Record<string, unknown>;
@@ -1238,6 +1321,10 @@ server.registerTool(
         next_page: b.nextPage,
         ...(b.pagesSkipped ? { pages_skipped: b.pagesSkipped } : {}),
         ...(b.linesSkipped ? { lines_skipped: b.linesSkipped } : {}),
+        ...(b.pagesOcr ? { pages_ocr: b.pagesOcr } : {}),
+        ...(b.pagesUnreadable ? { pages_unreadable: b.pagesUnreadable } : {}),
+        ...(b.pagesLowConfidence ? { pages_low_confidence: b.pagesLowConfidence } : {}),
+        ...(b.hint ? { hint: b.hint } : {}),
       });
     } catch (e) {
       return fail(e);

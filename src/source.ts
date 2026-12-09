@@ -14,18 +14,15 @@
 // Outputs mirror it: with `output_path` the PDF is written to disk; without it
 // the PDF comes back as an embedded application/pdf resource the client saves.
 
-import { lookup as dnsLookup } from 'node:dns/promises';
 import { accessSync, constants as fsc, lstatSync } from 'node:fs';
 import { type FileHandle, lstat, open, readlink, realpath, unlink } from 'node:fs/promises';
-import { request as httpsRequest } from 'node:https';
-import type { LookupFunction } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { Readable, Transform, pipeline } from 'node:stream';
-import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw } from 'node:zlib';
+
+import { MAX_INPUT_BYTES, defaultLookup, publicAddresses, pinnedTransport, type Transport, type LookupFn } from './public-https.js';
 
 /** Upper bound on a fetched PDF: the API's per-PDF cap, so oversize fails here with a clear message. */
-export const MAX_INPUT_BYTES = 4 * 1024 * 1024;
+export { MAX_INPUT_BYTES, blockedHost, pinnedTransport, type Transport, type LookupFn } from './public-https.js';
 
 export type SourceKind = 'path' | 'url' | 'data';
 
@@ -331,122 +328,6 @@ export const checkOutputDir = async (d: string): Promise<string> => {
   return real;
 };
 
-// Same host rules as the hosted server (src/api/mcp.ts blockedHost), plus a DNS
-// check, since a public name can resolve to a private address.
-export const blockedHost = (hostname: string): boolean => {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
-    return true;
-  }
-  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    const c = Number(v4[3]);
-    return (
-      a === 0 ||
-      a === 127 ||
-      a === 10 ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 (Oracle Cloud metadata 192.0.0.192)
-      (a === 169 && b === 254) ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 198 && (b === 18 || b === 19)) || // benchmarking 198.18/15
-      a >= 224 // multicast and reserved 224/4, 240/4
-    );
-  }
-  if (h.includes(':')) {
-    return (
-      h.startsWith('::') || // unspecified, loopback, IPv4-compatible and IPv4-mapped
-      /^f[cd][0-9a-f]{0,2}:/.test(h) || // fc00::/7
-      /^fe[89a-f][0-9a-f]?:/.test(h) || // fe80::/10 link-local, fec0::/10 site-local
-      /^64:ff9b:/.test(h) || // NAT64
-      /^2002:/.test(h) || // 6to4
-      /^0{1,4}:0{1,4}:0{1,4}:0{1,4}:0{1,4}:/.test(h) // uncompressed ::x forms
-    );
-  }
-  return false;
-};
-
-export type LookupFn = (host: string) => Promise<Array<{ address: string }>>;
-const defaultLookup: LookupFn = (host) => dnsLookup(host, { all: true });
-
-/**
- * One GET to `url`, connecting only to `addrs` (already checked by the caller). Host header, SNI and
- * certificate verification still use the URL's hostname; the lookup hook just hands back the pinned
- * addresses, so the name is never resolved a second time. No accept-encoding is sent, but a gzip, deflate
- * or br body is still decoded here (any other encoding is refused), so the capped read counts decoded bytes.
- * Nothing inside the response callback may throw: that would be an uncaught exception in the process.
- */
-export type Transport = (url: URL, addrs: string[], headers: Record<string, string>, signal: AbortSignal) => Promise<Response>;
-
-export const pinnedTransport: Transport = (url, addrs, headers, signal) =>
-  new Promise((resolveRes, reject) => {
-    const entries = addrs.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
-    const lookup = ((_host, opts, cb) => {
-      if (opts.all) (cb as unknown as (e: null, a: typeof entries) => void)(null, entries);
-      else cb(null, entries[0].address, entries[0].family);
-    }) as LookupFunction;
-    // agent: false = a fresh, unpooled socket, so no earlier connection can stand in for this pin.
-    const req = httpsRequest(url, { method: 'GET', headers, lookup, signal, agent: false }, (res) => {
-      const fail = (e: unknown): void => {
-        res.destroy();
-        reject(e instanceof RangeError || e instanceof TypeError ? new Error('the server sent an invalid HTTP response') : e);
-      };
-      try {
-        const h = new Headers();
-        for (let i = 0; i < res.rawHeaders.length; i += 2) h.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
-        const status = res.statusCode ?? 0;
-        const noBody = status === 204 || status === 205 || status === 304;
-        const send = (body: Readable | null): void => {
-          try {
-            resolveRes(new Response(body && (Readable.toWeb(body) as ReadableStream<Uint8Array>), { status, statusText: res.statusMessage, headers: h }));
-          } catch (e) {
-            fail(e);
-          }
-        };
-        if (noBody) res.resume();
-        // Only a 2xx body is decoded (anything else is discarded or reported by status); a blank value is identity.
-        const enc = String(res.headers['content-encoding'] ?? '').trim().toLowerCase() || 'identity';
-        if (noBody || status < 200 || status > 299 || enc === 'identity' || res.headers['content-length'] === '0') return send(noBody ? null : res);
-        const kind = enc === 'gzip' || enc === 'x-gzip' ? 'gzip' : enc === 'deflate' ? 'deflate' : enc === 'br' ? 'br' : null;
-        if (!kind) throw new Error(`the server sent an unsupported content-encoding (${enc.slice(0, 30)})`);
-        // the declared length is the compressed size and means nothing for the decoded stream; wire bytes are bounded here
-        const declared = Number(res.headers['content-length'] ?? 0);
-        if (declared > MAX_INPUT_BYTES) throw new Error(`The compressed body is ${declared} bytes; limit is ${MAX_INPUT_BYTES}`);
-        h.delete('content-length');
-        h.delete('content-encoding');
-        let wire = 0;
-        const counter = new Transform({
-          transform(chunk, _e, cb) {
-            wire += chunk.length;
-            cb(wire > MAX_INPUT_BYTES ? new Error(`The compressed body is over ${MAX_INPUT_BYTES} bytes; limit is ${MAX_INPUT_BYTES}`) : null, chunk);
-          },
-        });
-        const start = (decoder: Transform): void => send(pipeline(res, counter, decoder, () => {}));
-        if (kind === 'gzip') start(createGunzip());
-        else if (kind === 'br') start(createBrotliDecompress());
-        else {
-          // 'deflate' is zlib-wrapped by spec but servers also send raw deflate: tell them apart by the first byte
-          res.once('readable', () => {
-            try {
-              const first: Buffer | null = res.read();
-              if (first) res.unshift(first);
-              start(first && (first[0] & 0x0f) !== 8 ? createInflateRaw() : createInflate());
-            } catch (e) {
-              fail(e);
-            }
-          });
-        }
-      } catch (e) {
-        fail(e);
-      }
-    });
-    req.on('error', reject);
-    req.end();
-  });
-
 /** Read a response body with a running byte count, aborting as soon as it passes the cap. */
 export const readCapped = async (res: Response, cap: number, label: string): Promise<Uint8Array> => {
   const declared = Number(res.headers.get('content-length') ?? 0);
@@ -538,17 +419,9 @@ const fetchUrl = async (source: string, transport: Transport, lookupImpl: Lookup
     const label = describeSource(url);
     if (parsed.protocol !== 'https:') throw new Error(`${label}: only https:// URLs are fetched`);
     if (parsed.username || parsed.password) throw new Error(`${label}: URLs with a user name or password are not fetched`);
-    if (blockedHost(parsed.hostname)) throw new Error(`${label}: local, private and internal addresses are not fetched`);
-    const host = parsed.hostname.replace(/^\[|\]$/g, '');
-    const addrs = await lookupImpl(host).catch(() => {
-      throw new Error(`${label}: host does not resolve`);
-    });
-    if (addrs.length === 0) throw new Error(`${label}: host does not resolve`);
-    if (addrs.some((a) => blockedHost(a.address))) {
-      throw new Error(`${label}: resolves to a local, private or internal address; not fetched`);
-    }
+    const addrs = await publicAddresses(parsed, lookupImpl, label);
     signal = AbortSignal.timeout(30_000);
-    res = await transport(parsed, addrs.map((a) => a.address), { accept: 'application/pdf,*/*' }, signal).catch((e) => {
+    res = await transport(parsed, addrs, { accept: 'application/pdf,*/*' }, signal).catch((e) => {
       throw timedOut(e);
     });
     if (![301, 302, 303, 307, 308].includes(res.status)) break;

@@ -21,8 +21,7 @@ claude mcp add pdfops -e PDFOPS_API_KEY=pdfops_live_… -- npx -y pdfops-mcp
   "mcpServers": {
     "pdfops": {
       "command": "npx",
-      "args": ["-y", "pdfops-mcp"],
-      "env": { "PDFOPS_API_KEY": "pdfops_live_…" }
+      "args": ["-y", "pdfops-mcp"]
     }
   }
 }
@@ -36,8 +35,7 @@ claude mcp add pdfops -e PDFOPS_API_KEY=pdfops_live_… -- npx -y pdfops-mcp
     "pdfops": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "pdfops-mcp"],
-      "env": { "PDFOPS_API_KEY": "pdfops_live_…" }
+      "args": ["-y", "pdfops-mcp"]
     }
   }
 }
@@ -45,7 +43,7 @@ claude mcp add pdfops -e PDFOPS_API_KEY=pdfops_live_… -- npx -y pdfops-mcp
 
 Any other stdio client (Windsurf, Cline, Zed, your own agent): command `npx`, args `-y pdfops-mcp`. Per-client walkthrough and a real tool-call transcript: [pdfops.dev/mcp](https://pdfops.dev/mcp).
 
-`PDFOPS_API_KEY` is optional — without it you get the keyless trial (100 requests/IP/month). A free key (250/month, no card) takes one field at [pdfops.dev/pricing](https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential).
+`PDFOPS_API_KEY` is optional — without it you get the keyless trial (100 requests/IP/month). To use a key in the JSON configs, add `"env": { "PDFOPS_API_KEY": "<your key>" }` beside `args`; leave it out until you have a real key. Since 0.8.0 the server trims spaces, quotes and a `Bearer ` prefix from the key, and a value that looks like the docs placeholder (`pdfops_live_…`) is treated as no key, with one line on stderr; a wrong key that looks real is still sent and rejected with a 401. A free key (250/month, no card) takes one field at [pdfops.dev/pricing](https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential).
 
 **File access is confined.** The server reads and writes only inside `PDFOPS_ROOT`, which defaults to the directory the client starts it in (your home directory if that is `/`). Set it to the folder(s) holding your files, separated by `:` (`;` on Windows), e.g. `-e PDFOPS_ROOT=$HOME/Documents/forms`. PDF inputs and outputs must be `.pdf` files and inputs must start with a `%PDF` header. Since 0.5.0 a few tools also read other file types from the same folders: `.png`, `.jpg` and `.jpeg` images (`pdf_image_to_pdf`, image stamps in `pdf_edit`), the attachment sources of `pdf_add_attachment` (`.xml`, `.csv`, `.json`, `.txt`, `.md`, `.html`, `.xlsx`, `.pdf` and the image types), and `pdf_extract_text` writes a `.xlsx` workbook when you ask for `tables_format: "xlsx"`. Symlinks are resolved before the check, and a link is judged by the file it points to, so a link named `logo.png` that points at `.env` is refused. Beyond PDFs, nothing whose path below the root has a dot-prefixed file or folder name (`.env`, `.config`, `.docker`, `.claude`, `.credentials.json`) is ever read, images must start with PNG or JPEG magic bytes, a `.pdf` attachment must be a real PDF, and a file over 4 MiB is refused without being read. URLs must be public `https://` addresses (private, loopback and cloud-metadata hosts are refused on every redirect hop); that still means any `https://` source lets the agent make an outbound GET request to a URL of its choosing, which is inherent to URL sources. On Linux an output file is created, checked and cleaned up through a handle on its folder, so a folder swapped for a link mid-write cannot redirect it; on macOS and Windows those steps go by path, so the check does not hold against another local process that swaps folders inside the root while a write is in flight. API calls never follow redirects, time out after 60 seconds, and responses over 32 MB or inline results over 7 MB are refused (pass `output_path` for large results). Since 0.4.2.
 
@@ -68,8 +66,8 @@ Any other stdio client (Windsurf, Cline, Zed, your own agent): command `npx`, ar
 | `pdf_metadata` | Read page count, per-page sizes and rotation, title/author/dates, encryption flag and form field count. |
 | `pdf_set_metadata` | Write title, author, subject, creator and keywords. |
 | `pdf_edit` | Stamp text, PNG/JPEG images (logos, signature images) and barcodes or QR codes at exact positions on chosen pages. |
-| `pdf_extract_text` | Read the text and tables of a born-digital PDF, page by page. `tables_format` `csv` adds CSV to each table; `xlsx` returns the tables as one Excel workbook (one sheet per table), written to a `.xlsx` `output_path` or returned inline. No OCR. |
-| `pdf_find_text` | Search a born-digital PDF for a word, phrase or regex and get each hit's page and box, in the same coordinates `pdf_edit` uses. |
+| `pdf_extract_text` | Read the text and tables of a born-digital PDF, page by page. `tables_format` `csv` adds CSV to each table; `xlsx` returns the tables as one Excel workbook (one sheet per table), written to a `.xlsx` `output_path` or returned inline. Scanned pages have no text layer: pass `ocr: true` to read them (needs an API key, English only, counts as 5 calls whether or not a page needs it, about 12 pages per call; `"auto"` reads only pages with no text layer; continue from `next_page`; `lang` accepts only `eng`; without a key the normal result comes back plus a hint). Since 0.8.0. |
+| `pdf_find_text` | Search a PDF for a word, phrase or regex and get each hit's page and box, in the same coordinates `pdf_edit` uses. Scanned pages are searched with `ocr: true` (API key, English, counts as 5 calls whether or not a page needs it, about 12 pages per call; continue from `next_page`). |
 | `pdf_text_to_pdf` | Markdown, plain text or CSV → a new PDF, with no HTML engine. |
 | `pdf_html_to_pdf` | Render an HTML string to a PDF with a headless browser. Each render costs 5 requests of quota once the renderer is reached. |
 | `pdf_image_to_pdf` | JPG and PNG images → a PDF, one image per page. |
@@ -94,11 +92,11 @@ claude mcp add --transport http pdfops https://pdfops.dev/api/mcp --header "Auth
 
 Sources must be `https://` URLs or `data:` URIs, and results come back inline. Setup for Cursor and VS Code: <https://pdfops.dev/mcp#remote>.
 
-## Running remotely (Smithery, Glama hosted, cloud IDE gateways)
+## Running remotely (Glama hosted, cloud IDE gateways)
 
 A hosted MCP runtime executes this server on a machine where your agent's file paths do not exist. Nothing changes in the config — pass sources the server can reach and skip `output_path`:
 
-- **Inputs** (`pdf_path`, `pdf_paths`): an `https://` URL the server can fetch (≤4 MB per PDF, ≤4.5 MB per request — the API's limits), or a `data:application/pdf;base64,…` URI for small files.
+- **Inputs** (`pdf_path`, `pdf_paths`): an `https://` URL the server can fetch (≤4 MB per PDF, ≤4.5 MB per request for this server; the hosted endpoint at `https://pdfops.dev/api/mcp` takes up to 25 MB per https URL with an API key on `pdf_inspect`, `pdf_metadata`, `pdf_extract_text`, `pdf_find_text` and `pdf_detect_fields`, 4 MB otherwise), or a `data:application/pdf;base64,…` URI for small files.
 - **Outputs**: omit `output_path` and the PDF-producing tools (`pdf_fill`, `pdf_merge`, `pdf_invoice`, `pdf_rotate`, …) return the PDF inline as an embedded `application/pdf` resource (`pdfops://filled.pdf`, …) that the client saves. `pdf_extract_text` with `tables_format: "xlsx"` returns its workbook the same way, as an embedded resource with the Excel media type (`pdfops://tables.xlsx`). With `output_path` set, the file is written where the *server* runs.
 
 Locally, absolute paths keep working exactly as before and remain the recommended form — bytes stay off the model context.
@@ -124,6 +122,10 @@ Locally, absolute paths keep working exactly as before and remain the recommende
 1. `pdf_inspect` → discovers field names + fill template
 2. `pdf_fill` → writes the filled W-9
 3. `pdf_merge` → writes the combined packet
+
+## Scanned PDFs (OCR)
+
+A scanned PDF has no text layer, so `pdf_extract_text` and `pdf_find_text` return no text and a hint until you pass `ocr: true` (API key, English, 5 calls per call, about 12 pages per call). Watch the 3-minute walkthrough on a real scanned invoice, OCR off and then on, in the MCP server, the n8n node and the Zapier action, with captions and a transcript: https://pdfops.dev/guides/ocr-scanned-pdfs
 
 ## Links
 

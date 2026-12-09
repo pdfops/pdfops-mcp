@@ -45,6 +45,13 @@ before(async () => {
       if (req.url === '/api/extract-text' && body.includes('xlsx')) {
         res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'x-pdfops-truncated': 'true', 'x-pdfops-truncated-by': 'pages' });
         res.end(FAKE_XLSX);
+      } else if (req.url === '/api/extract-text' || req.url === '/api/find-text') {
+        const ocr = body.includes('name="ocr"');
+        const base = req.url === '/api/find-text'
+          ? { count: ocr ? 1 : 0, truncated: ocr, hits: ocr ? [{ page: 1, text: 'total', line: 'total due', x: 1, y: 2, width: 3, height: 4, source: 'ocr', confidence: 91.5 }] : [], pagesWithoutText: [], pagesScanned: 12, nextPage: ocr ? 13 : null }
+          : { pageCount: 30, pages: ocr ? [{ page: 1, width: 612, height: 792, text: 'total due', source: 'ocr', confidence: 91.5, orientation: 0, tables: [] }] : [], pagesWithoutText: [], truncated: ocr };
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(ocr ? { ...base, pagesOcr: [1, 2], nextPage: 13, hint: 'continue from page 13' } : base));
       } else if (req.url === '/api/invoice' && body.includes('1764201600')) {
         res.writeHead(200, { 'content-type': 'application/pdf', 'x-pdfops-warning': 'date: 1764201600 read as 2025-11-27 (Unix seconds, UTC)' });
         res.end(FAKE_PDF);
@@ -248,4 +255,30 @@ test('local file inputs are confined to PDFOPS_ROOT and to allowed types', async
   writeFileSync(join(root, 'notes.exe'), 'x');
   const wrongType = await client.callTool({ name: 'pdf_add_attachment', arguments: { pdf_path: `data:application/pdf;base64,${FAKE_PDF.toString('base64')}`, files: [{ source: join(root, 'notes.exe') }] } });
   assert.equal(wrongType.isError, true);
+});
+
+test('pdf_extract_text and pdf_find_text send ocr only when set, and return next_page (TASK-795)', async () => {
+  const pdf = `data:application/pdf;base64,${FAKE_PDF.toString('base64')}`;
+  const { tools } = await client.listTools();
+  for (const name of ['pdf_extract_text', 'pdf_find_text']) {
+    const t = tools.find((x) => x.name === name);
+    assert.ok(t.inputSchema.properties.ocr, `${name} has ocr`);
+    assert.doesNotMatch(t.description, /not supported|no OCR/);
+    assert.match(t.description, /counts as 5 calls/);
+    const extra = name === 'pdf_find_text' ? { query: 'total' } : {};
+    const mark = calls.length;
+    const off = await client.callTool({ name, arguments: { pdf_path: pdf, ...extra } });
+    assert.ok(!off.isError, JSON.stringify(off.content));
+    assert.ok(!calls[mark].body.includes('name="ocr"'), `${name}: no ocr field when absent`);
+    const on = await client.callTool({ name, arguments: { pdf_path: pdf, ocr: true, ...extra } });
+    assert.ok(!on.isError, JSON.stringify(on.content));
+    assert.match(calls[mark + 1].body, /name="ocr"\r\n\r\ntrue\r\n/);
+    assert.equal(on.structuredContent.next_page, 13);
+    assert.deepEqual(on.structuredContent.pages_ocr, [1, 2]);
+    assert.equal(on.structuredContent.hint, 'continue from page 13');
+    // the client validates structuredContent against the output schema: OCR pages and hits carry source and confidence
+    const row = name === 'pdf_find_text' ? on.structuredContent.hits[0] : on.structuredContent.pages[0];
+    assert.equal(row.source, 'ocr');
+    assert.equal(row.confidence, 91.5);
+  }
 });

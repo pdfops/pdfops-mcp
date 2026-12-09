@@ -192,7 +192,7 @@ test('X-Pdfops-Client-Host is sent for a legacy and a modern client, non-ASCII s
     assert.equal(seen.length, 2);
     assert.equal(seen[0]['x-pdfops-client-host'], 'legacy-app/1.2');
     assert.equal(seen[1]['x-pdfops-client-host'], 'modern-app/3.4');
-    for (const h of seen) assert.match(h['x-pdfops-client-version'], /^0\.7\./);
+    for (const h of seen) assert.match(h['x-pdfops-client-version'], /^0\.8\./);
   } finally {
     stub.close();
   }
