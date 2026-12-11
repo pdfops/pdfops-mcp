@@ -14,7 +14,7 @@
 // pdf_extract_pages, pdf_delete_pages, pdf_rotate, pdf_split, pdf_watermark,
 // pdf_page_numbers, pdf_unlock, pdf_protect, pdf_metadata, pdf_set_metadata,
 // pdf_edit, pdf_extract_text, pdf_text_to_pdf, pdf_find_text, pdf_detect_fields,
-// pdf_add_fields, pdf_image_to_pdf, pdf_add_attachment, pdf_html_to_pdf.
+// pdf_add_fields, pdf_image_to_pdf, pdf_add_attachment, pdf_html_to_pdf, pdf_parse_invoice.
 //
 // Env:
 //   PDFOPS_API_KEY  optional — free key from https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential
@@ -235,6 +235,9 @@ const errText = (e: unknown): string =>
     ? `PDFops API error ${e.status} (${capText(e.code)}): ${capText(e.message)}` +
       (e.code === 'rate_limited'
         ? ' — get a free API key (250/mo) at https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential and set PDFOPS_API_KEY'
+        : '') +
+      (e.code === 'api_key_required'
+        ? ' — this tool needs an API key: get a free one (250/mo) at https://pdfops.dev/pricing?utm_source=mcp&utm_medium=app&utm_campaign=credential and set PDFOPS_API_KEY'
         : '')
     : e instanceof Error
       ? e.message
@@ -1695,6 +1698,47 @@ server.registerTool(
         ...(blocked !== undefined ? { blocked_requests: blocked } : {}),
       });
     } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+// Same name, title, description and input properties as the hosted tool (src/api/mcp-parse-tool.ts); only pdf_path
+// differs, because this server also reads local files. tests/mcp-npm-parse-invoice.test.ts fails when they drift.
+// Keyed only: a call without PDFOPS_API_KEY comes back as the API's 401 api_key_required error.
+server.registerTool(
+  'pdf_parse_invoice',
+  {
+    title: 'Parse an invoice PDF into JSON',
+    description:
+      'Read the text layer of an invoice PDF (accounting-software exports, e-invoice PDFs, most emailed invoices) and return it as JSON: vendor, customer, invoice number, dates, currency, line items and totals. A field the document does not state is null. Every value comes with checks: in_text says the value appears in the document text, and arithmetic says whether the amounts add up (lines_consistent, subtotal_consistent, total_consistent). Neither proves a value is right; use them to decide which invoices a person should look at. An invoice whose prices include tax reports subtotal_consistent: false. API key required (no keyless use). Counts 2 calls per page read, at most 10 pages per call (pass pages for a longer document), at most 50 calls per key per day. A scanned page has no text layer and returns a no_text_layer error before anything is run or charged: read it with pdf_extract_text and ocr: true first. The text of the pages is passed to a third-party AI model provider. Read-only: the source is never modified.',
+    inputSchema: {
+      pdf_path: z
+        .string()
+        .describe(
+          'PDF source: a path to a .pdf file inside the allowed directories (PDFOPS_ROOT, default the working directory), an https:// URL or a data:application/pdf;base64,… URI. Every source is limited to 4 MB.',
+        ),
+      pages: z.string().optional().describe('Pages to read, 1-based: "1-3". Default: all pages, which must be 10 or fewer.'),
+      password: z.string().optional().describe('Password to open the input, only needed for a user-password PDF.'),
+    },
+    // The hosted tool declares none; every tool here has one, so this lists the two keys every success carries and lets the rest through.
+    outputSchema: z.looseObject({
+      pages_parsed: z.number().int().optional().describe('Pages read'),
+      checks: z.looseObject({}).optional().describe('fields (in_text and checks_passed per value) and arithmetic (lines_consistent, subtotal_consistent, total_consistent)'),
+    }),
+    annotations: { title: 'Parse an invoice PDF into JSON', readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
+  async ({ pdf_path, pages, password }) => {
+    try {
+      const fd = new FormData();
+      fd.append('pdf', pdfBlob(await resolveSource(pdf_path)), 'input.pdf');
+      if (pages !== undefined) fd.append('pages', pages);
+      if (password !== undefined) fd.append('password', password);
+      const res = await api('/api/parse-invoice', { body: fd });
+      return jsonResult((await res.json()) as Record<string, unknown>);
+    } catch (e) {
+      // The route exists only while the API's AI parse flag is on; a 404 means it is off.
+      if (e instanceof PdfOpsError && e.status === 404) return fail(new Error('Invoice parsing is not available on this server right now (the API answered 404). Try again later.'));
       return fail(e);
     }
   },

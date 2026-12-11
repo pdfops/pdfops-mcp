@@ -64,7 +64,7 @@ function start() {
 }
 
 for (const protocolVersion of ['2025-11-25', '2025-06-18', '2025-03-26']) {
-  test(`legacy handshake ${protocolVersion}: initialize, 24 tools, a local tool error`, async () => {
+  test(`legacy handshake ${protocolVersion}: initialize, 25 tools, a local tool error`, async () => {
     const s = start();
     try {
       const init = await s.send('initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'legacy-probe', version: '1' } });
@@ -75,7 +75,7 @@ for (const protocolVersion of ['2025-11-25', '2025-06-18', '2025-03-26']) {
       assert.ok(init.result.capabilities.resources);
       s.notify('notifications/initialized');
       const list = await s.send('tools/list', {});
-      assert.equal(list.result.tools.length, 24);
+      assert.equal(list.result.tools.length, 25);
       // Schemas are advertised as draft-07 on this era too, as 0.6.1 did.
       for (const t of list.result.tools) {
         assert.equal(t.inputSchema.$schema, 'http://json-schema.org/draft-07/schema#', t.name);
@@ -132,7 +132,7 @@ test('modern 2026-07-28: discover, skills/list, skills/get, resources/read', asy
     assert.equal(read.result.contents[0].text, text);
 
     const tools = await req('tools/list');
-    assert.equal(tools.result.tools.length, 24);
+    assert.equal(tools.result.tools.length, 25);
     // Schemas are advertised as draft-07, as 0.6.1 did, so a draft-07 validator accepts them.
     for (const t of tools.result.tools) {
       assert.equal(t.inputSchema.$schema, 'http://json-schema.org/draft-07/schema#', t.name);
@@ -192,7 +192,7 @@ test('X-Pdfops-Client-Host is sent for a legacy and a modern client, non-ASCII s
     assert.equal(seen.length, 2);
     assert.equal(seen[0]['x-pdfops-client-host'], 'legacy-app/1.2');
     assert.equal(seen[1]['x-pdfops-client-host'], 'modern-app/3.4');
-    for (const h of seen) assert.match(h['x-pdfops-client-version'], /^0\.8\./);
+    for (const h of seen) assert.match(h['x-pdfops-client-version'], /^0\.9\./);
   } finally {
     stub.close();
   }

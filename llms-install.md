@@ -57,6 +57,7 @@ Since 0.7.0 the server also ships one Agent Skill, `pdf-workflows`, for clients 
 - `pdf_detect_fields`: detect the fields drawn on a flat PDF (lines, boxes, underscores, checkboxes); the entries can be passed to `pdf_add_fields`
 - `pdf_add_fields`: create fillable form fields at exact positions, or `detect: true` to detect and add on a flat PDF
 - `pdf_add_attachment`: embed files in a PDF
+- `pdf_parse_invoice`: read the text layer of an invoice PDF into JSON (vendor, dates, line items, totals) with checks that a value appears in the text and that the amounts add up; API key required
 - `pdfops_usage` — quota for the configured key
 
 Inputs accept absolute file paths, `https://` URLs, or `data:application/pdf;base64,…` URIs. Image inputs (`pdf_image_to_pdf`, image stamps in `pdf_edit`) take `.png`, `.jpg` or `.jpeg` paths, URLs or `data:image/…` URIs; `pdf_add_attachment` sources take paths, URLs or `data:` URIs. Omit `output_path` (`output_dir` for `pdf_split`) to receive the PDF inline as an `application/pdf` resource; `pdf_extract_text` with `tables_format: "xlsx"` returns an Excel workbook resource instead, or writes a `.xlsx` file to `output_path`.

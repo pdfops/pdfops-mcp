@@ -21,6 +21,7 @@ const NEW_TOOLS = [
   'pdf_image_to_pdf',
   'pdf_add_fields',
   'pdf_add_attachment',
+  'pdf_parse_invoice',
 ];
 const OLD_TOOLS = [
   'pdf_inspect', 'pdf_fill', 'pdf_merge', 'pdf_invoice', 'pdfops_usage', 'pdf_extract_pages', 'pdf_delete_pages',

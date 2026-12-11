@@ -60,6 +60,7 @@ A scanned page is a picture, so there is no text layer and nothing to detect. `p
 
 - `pdf_extract_text` reads the text and tables of a born-digital PDF, page by page. `tables_format` can be `csv` (adds CSV to each table) or `xlsx` (one workbook, one sheet per table, written to a `.xlsx` `output_path` or returned inline). If an xlsx result reports `truncated`, `truncated_by` says why. A cut by `pages` or `output` can be continued by calling again with `pages` set to the pages not yet in the workbook. A cut by `sheets` can be continued too: the sheet cap counts tables across the selected pages, so call again with `pages` starting at the page of the last sheet returned (that page may have lost some of its tables) and ignore the sheets already held. Row and column caps cannot be continued that way.
 - `pdf_find_text` searches for a word, phrase or regex and returns each hit's page and box, in the same coordinates `pdf_edit` uses. Combine them to stamp something next to a found phrase.
+- `pdf_parse_invoice` turns an invoice PDF with a text layer into JSON: vendor, customer, invoice number, dates, currency, line items and totals, with `checks` that say whether a value appears in the document text and whether the amounts add up. API key required; 2 calls per page, at most 10 pages per call. A scanned page returns `no_text_layer`: read it with `pdf_extract_text` and `ocr: true` first.
 - `pdf_metadata` returns page count, page sizes, document info and the form field count.
 
 ## Combine and edit pages
@@ -101,6 +102,7 @@ A scanned page is a picture, so there is no text layer and nothing to detect. `p
 | Page numbers | `pdf_page_numbers` |
 | Read text and tables | `pdf_extract_text` |
 | Search for text with positions | `pdf_find_text` |
+| Invoice PDF to JSON with checks | `pdf_parse_invoice` |
 | Page count, sizes, document info | `pdf_metadata` |
 | Write title, author, subject, keywords | `pdf_set_metadata` |
 | Embed files such as XML or CSV | `pdf_add_attachment` |
