@@ -4,6 +4,22 @@ MCP server that gives AI agents deterministic PDF tools, backed by the [PDFops A
 
 Beside a local agent, tools operate on file paths, so PDF bytes never transit the model context: your agent says *"fill /tmp/form.pdf and save to /tmp/out.pdf"* and gets a one-line confirmation back. Every PDF input also accepts an `https://` URL or a `data:application/pdf;base64,…` URI, and every output can be returned inline instead of written — which is what makes the server work on hosted runtimes (see below).
 
+## Try a two-field invoice
+
+Start with a public sample, no account or customer file required. The `pdf-workflows` skill gives an agent instructions. It still needs a server connection to run the tools.
+
+**Hosted connection.** Add `https://pdfops.dev/api/mcp` as a Streamable HTTP server in a client that can open PDF results. You can try it without an API key. If your client lists prompts, choose **Fill a sample invoice**. Otherwise, [copy the sample prompt](https://pdfops.dev/mcp?utm_source=pdfops-mcp&utm_medium=readme&utm_campaign=two-field-invoice#sample-invoice). The agent uses two calls from your allowance to inspect and fill the public sample. Open the returned PDF and check that **Acme Co** and **$1,250.00** are still editable.
+
+**Local agent.** Open the [PDF Form-Field Inspector](https://pdfops.dev/tools/inspect?utm_source=pdfops-mcp&utm_medium=readme&utm_campaign=two-field-invoice) and choose **Load our sample invoice**. The browser shows `customer_name` and `total` without uploading your document or asking you to sign up.
+
+Save [invoice-template.pdf](https://pdfops.dev/invoice-template.pdf) in an empty folder inside the server’s allowed directory (`PDFOPS_ROOT`). The [local MCP server](#install) sends the sample to the PDFops API. Try this prompt.
+
+> Use absolute paths for both files. Inspect invoice-template.pdf with `pdf_inspect`. Use `pdf_fill` to set `customer_name` to “River Studio” and `total` to “125.00”. Save the result as invoice-check.pdf in the same folder. Stop if that file already exists. Keep the original unchanged.
+
+Open `invoice-check.pdf` in the Inspector. You should see **River Studio** and **125.00** in the two fields.
+
+**Debugging an integration?** [Run the three-request Postman collection](https://gist.github.com/pdfopsdev/52934bf61a5abf7b2bb5d706d157ed98) against the same invoice. The first fill deliberately uses `Customer` and returns HTTP 200 with `isError: true` and no PDF. The next two requests inspect the form and fill it by field name. All 12 checks should pass. Use the included Python snippet to save the final PDF.
+
 ## Install
 
 **Claude Code**
