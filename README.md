@@ -1,6 +1,8 @@
-# pdfops-mcp
+# PDF MCP server for AI agents
 
-MCP server that gives AI agents deterministic PDF tools, backed by the [PDFops API](https://pdfops.dev): **inspect** AcroForm fields, **fill** forms, **merge** PDFs, **generate invoices** (including Factur-X / ZUGFeRD e-invoices), **create** PDFs from Markdown, text, CSV, HTML or images, **read** text and tables out of PDFs, and **edit** PDFs (extract, delete, rotate and split pages, watermark, page numbers, stamp text, images and barcodes, add form fields, embed files, unlock, protect, metadata). Nothing to host and no native dependencies on your machine.
+`pdfops-mcp` inspects AcroForm fields and fills PDF forms by field name. It runs via `npx -y pdfops-mcp` and processes documents through the hosted [PDFops API](https://pdfops.dev). Nothing to host and no native dependencies on your machine.
+
+It also **merges** PDFs, **extracts** text and tables, **parses invoice PDFs into JSON with checks**, **generates invoices** (including Factur-X / ZUGFeRD e-invoices), and **creates PDFs** from Markdown, text, CSV, HTML or images. Its editing tools can extract, delete, rotate and split pages, add watermarks and page numbers, stamp text, images and barcodes, add form fields, embed files, unlock and protect PDFs, and read or set metadata.
 
 Beside a local agent, tools operate on file paths, so PDF bytes never transit the model context: your agent says *"fill /tmp/form.pdf and save to /tmp/out.pdf"* and gets a one-line confirmation back. Every PDF input also accepts an `https://` URL or a `data:application/pdf;base64,…` URI, and every output can be returned inline instead of written — which is what makes the server work on hosted runtimes (see below).
 
