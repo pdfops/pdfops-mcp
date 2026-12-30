@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pdfops": {
+      "type": "http",
+      "url": "https://pdfops.dev/api/mcp"
+    }
+  }
+}
