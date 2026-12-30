@@ -1,7 +1,7 @@
 {
   "name": "pdfops",
   "displayName": "PDFops",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Fill PDF forms, merge and split files, make and read invoices, and pull text and tables from PDFs and scans.",
   "author": {
     "name": "PDFops",
