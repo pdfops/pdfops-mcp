@@ -3,9 +3,27 @@
   "displayName": "PDFops",
   "version": "1.0.0",
   "description": "Fill PDF forms, merge and split files, make and read invoices, and pull text and tables from PDFs and scans.",
-  "author": { "name": "PDFops", "email": "hello@pdfops.dev", "url": "https://pdfops.dev/" },
+  "author": {
+    "name": "PDFops",
+    "email": "hello@pdfops.dev",
+    "url": "https://pdfops.dev/"
+  },
   "homepage": "https://pdfops.dev/mcp",
   "privacyPolicyUrl": "https://pdfops.dev/privacy",
   "license": "MIT",
-  "keywords": ["pdf", "pdf forms", "fill pdf", "merge pdf", "split pdf", "pdf to text", "ocr", "invoice", "html to pdf"]
+  "keywords": [
+    "pdf",
+    "pdf forms",
+    "fill pdf",
+    "merge pdf",
+    "split pdf",
+    "pdf to text",
+    "ocr",
+    "invoice",
+    "html to pdf"
+  ],
+  "repository": "https://github.com/pdfops/pdfops-mcp",
+  "documentationUrl": "https://pdfops.dev/docs",
+  "supportUrl": "https://pdfops.dev/contact",
+  "termsOfServiceUrl": "https://pdfops.dev/terms"
 }

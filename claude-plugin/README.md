@@ -25,4 +25,7 @@ Pass PDFs as an https link or attach a small file. Local file paths are not read
 
 Files are processed on PDFops servers, in memory, and are not stored. Invoice parsing is the one feature that sends text elsewhere: the invoice's text goes to Claude Haiku 5.5, run by Anthropic and reached through OpenRouter.
 
-Documentation: https://pdfops.dev/mcp. Support: hello@pdfops.dev. Privacy: https://pdfops.dev/privacy
+- Documentation: https://pdfops.dev/docs
+- Support: hello@pdfops.dev
+- Privacy: https://pdfops.dev/privacy
+- Terms: https://pdfops.dev/terms
