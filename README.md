@@ -8,9 +8,14 @@ Beside a local agent, tools operate on file paths, so PDF bytes never transit th
 
 ## Try a two-field invoice
 
-Start with a public sample, no account or customer file required. The `pdf-workflows` skill gives an agent instructions. It still needs a server connection to run the tools.
+Try a public invoice before sharing a customer document. Choose one connection.
 
-**Hosted connection.** Add `https://pdfops.dev/api/mcp` as a Streamable HTTP server in a client that can open PDF results. You can try it without an API key. If your client lists prompts, choose **Fill a sample invoice**. Otherwise, [copy the sample prompt](https://pdfops.dev/mcp?utm_source=pdfops-mcp&utm_medium=readme&utm_campaign=two-field-invoice#sample-invoice). The agent uses two calls from your allowance to inspect and fill the public sample. Open the returned PDF and check that **Acme Co** and **$1,250.00** are still editable.
+- [Add PDFops in ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6b0f375cd0f48191ae3a32d46fb4a161) or [connect it in Claude](https://claude.ai/directory/pdfops). Open a chat with PDFops enabled.
+- For another MCP client, add `https://pdfops.dev/api/mcp` as a Streamable HTTP server. Choose a client that can open PDF results.
+
+[Copy the sample prompt](https://pdfops.dev/mcp?utm_source=pdfops-mcp&utm_medium=readme&utm_campaign=two-field-invoice#sample-invoice) into the connected chat, or choose **Fill a sample invoice** if your client lists prompts. This uses two calls to inspect and fill the sample. Open the returned PDF and check that **Acme Co** and **$1,250.00** are still editable.
+
+You can try the hosted server without an API key. If your client's shared trial has run out, [sign in for your own allowance](https://pdfops.dev/mcp#sign-in).
 
 **Local agent.** Open the [PDF Form-Field Inspector](https://pdfops.dev/tools/inspect?utm_source=pdfops-mcp&utm_medium=readme&utm_campaign=two-field-invoice) and choose **Load our sample invoice**. The browser shows `customer_name` and `total` without uploading your document or asking you to sign up.
 
