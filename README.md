@@ -29,6 +29,16 @@ Open `invoice-check.pdf` in the Inspector. You should see **River Studio** and *
 
 **Debugging an integration?** [Run the three-request Postman collection](https://gist.github.com/pdfopsdev/52934bf61a5abf7b2bb5d706d157ed98) against the same invoice. The first fill deliberately uses `Customer` and returns HTTP 200 with `isError: true` and no PDF. The next two requests inspect the form and fill it by field name. All 12 checks should pass. Use the included Python snippet to save the final PDF.
 
+## Which page proves the invoice total?
+
+The [sample packet](https://pdfops.dev/guides/zapier-packet.pdf) includes an invoice and a packing slip. Both carry the same invoice number. Try this in a connected chat.
+
+> Use `pdf_find_text` on https://pdfops.dev/guides/zapier-packet.pdf twice. Search for `INV-1042`, then for `346.29`. Show the page and matching line for every hit. Which page supports the total?
+
+The invoice number appears once on page 1 and twice on page 2. Only [page 1](https://pdfops.dev/guides/zapier-packet.pdf#page=1) says **EUR 346.29**. That tells you the invoice total. The balance still owed is unknown.
+
+For structured fields, open the [page 1 example on Glama](https://glama.ai/mcp/connectors/dev.pdfops/pdfops-mcp/tools/pdf_parse_invoice#try). You can see `grand_total: 346.29` and `amount_due: null` without signing in. To run `pdf_parse_invoice` there, sign in and check Glama’s per-call price first. Stick to the fictional sample for this test. The parser sends the invoice text to a third-party model provider.
+
 ## Install
 
 **Claude Code**
@@ -137,7 +147,7 @@ Locally, absolute paths keep working exactly as before and remain the recommende
 - *"Drop pages 1-2 of ~/docs/scan.pdf and rotate the rest 90 degrees"* → `pdf_delete_pages`, then `pdf_rotate`
 - *"Split ~/docs/report.pdf into 10-page chunks in ~/out/"* → `pdf_split` with `every: 10`, `output_dir`
 - *"Pull every table out of ~/docs/statement.pdf into ~/out/tables.xlsx"* → `pdf_extract_text` with `tables_format: "xlsx"`
-- *"Find where 'Total due' appears in ~/docs/invoice.pdf and stamp PAID next to it"* → `pdf_find_text`, then `pdf_edit`
+- *"Find 'Grand total' in ~/docs/invoice.pdf and show the page and matching line"* → `pdf_find_text`
 - *"Make a German Factur-X invoice for Acme GmbH"* → `pdf_invoice` with `e_invoice: "factur-x"`
 - *"How many PDFops requests do I have left this month?"* → `pdfops_usage`
 
