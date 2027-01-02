@@ -17,6 +17,8 @@ Try a public invoice before sharing a customer document. Choose one connection.
 
 You can try the hosted server without an API key. If your client's shared trial has run out, [sign in for your own allowance](https://pdfops.dev/mcp#sign-in).
 
+**Using Make?** In our test, MCP Client returned the first text block from `pdf_fill`. [Map the temporary download link into a PDF file](https://pdfops.dev/pdf-api-for-make?utm_source=pdfops-mcp&utm_medium=readme&utm_campaign=make-fill-download#mcp-client-download) with Make’s HTTP module. The walkthrough includes a two-field invoice and a check to keep error messages out of the download step.
+
 **Local agent.** Open the [PDF Form-Field Inspector](https://pdfops.dev/tools/inspect?utm_source=pdfops-mcp&utm_medium=readme&utm_campaign=two-field-invoice) and choose **Load our sample invoice**. The browser shows `customer_name` and `total` without uploading your document or asking you to sign up.
 
 Save [invoice-template.pdf](https://pdfops.dev/invoice-template.pdf) in an empty folder inside the server’s allowed directory (`PDFOPS_ROOT`). The [local MCP server](#install) sends the sample to the PDFops API. Try this prompt.
